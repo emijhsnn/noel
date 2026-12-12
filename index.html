@@ -289,7 +289,7 @@ function viewLogin(){
      <input id="code" placeholder="Ton code secret" autocomplete="off" autocapitalize="characters" spellcheck="false">
      <button class="btn block glow" id="go">Entrer</button>
      <p class="p" id="msg" style="color:var(--red);min-height:20px"></p>
-     <p class="p muted" style="font-size:12px;text-align:center">Version 2 · 12 décembre</p>
+     <p class="p muted" style="font-size:12px;text-align:center">Version 3 · 12 décembre</p>
    </div></div>`;
 }
 
@@ -577,7 +577,7 @@ async function resetGame(roles, covers){
   const sp=ORDER.filter(x=>roles[x]==="espion");
   const b=writeBatch(db);
   b.set(RD(),{roles, covers});
-  b.set(SD(),{step:0, speech:null, publicClues:[], maire:null, counter:0, goal:null, timer:null, sw:null, times:[], wheel:null, flash:null, revealed:false, sageSent:false});
+  b.set(SD(),{v:2, step:0, speech:null, publicClues:[], maire:null, counter:0, goal:null, timer:null, sw:null, times:[], wheel:null, flash:null, revealed:false, sageSent:false});
   b.set(CD(),{pending:null});
   ORDER.forEach(x=>{
     const data={clues:[], used:{}, vote:null, jokers: roles[x]==="espion"?JOKERS:0};
@@ -592,7 +592,8 @@ async function giveClue(to, text, src){ await updateDoc(PD(to),{clues:arrayUnion
 
 /* ================= RENDU ================= */
 let lastClueCount=null, lastKey=null;
-function render(){
+function render(){ try{ render0(); }catch(e){ console.error(e); $("#app").innerHTML=`<div class="wrap"><div class="tile red stack"><p class="h">Oups, un bug</p><p class="p">Fais une capture de cet écran et envoie-la à Claude :</p><p class="p" style="font-family:monospace;font-size:12px">${esc(e.message)}</p><button class="btn white" onclick="localStorage.removeItem('qavn-me');location.reload()">Se déconnecter</button></div></div>`; } }
+function render0(){
   const app=$("#app");
   const key=`${S.me}|${S.acting}|${S.tab}|${S.rtab}|${step()}|${S.reveal}|${S.audioOn}`; app.classList.toggle("noanim", key===lastKey); lastKey=key;
   const focus=document.activeElement, fid=focus?.id, fval=focus?.value, fsel=focus?.selectionStart;
@@ -601,7 +602,7 @@ function render(){
   if(!configured) html=viewSetup();
   else if(!S.me) html=viewLogin();
   else if(S.me==="@tablette") html=viewTV();
-  else if(S.me==="@admin" && !S.acting) html=viewAdmin();
+  else if(S.me==="@admin" && !S.acting) html=(S.state&&S.roles)?viewAdmin():`<div class="wrap"><div class="tile stack"><p class="h">Préparation de la partie…</p><p class="p muted">Si ce message reste plus de 10 secondes, vérifie les règles Firestore dans Firebase.</p><button class="btn ghost" id="lo">Se déconnecter</button></div></div>`;
   else if(S.me==="@junior") html=viewJunior();
   else if(!S.state || !S.roles) html=`<div class="wrap"><div class="tile stack" style="text-align:center"><p class="h">Patiente un instant…</p><p class="p muted">La Lutine en chef prépare la partie.</p><button class="btn ghost" id="lo">Se déconnecter</button></div></div>`;
   else html=`<div class="wrap">${viewPhone()}</div>`;
@@ -674,10 +675,11 @@ async function login(){
 
 /* ================= TEMPS RÉEL ================= */
 let started=false;
+window.addEventListener("unhandledrejection",e=>{ const m=String(e.reason?.message||e.reason); if(/permission|PERMISSION/.test(m)) toast("Firebase refuse l'accès : vérifie les règles Firestore."); else toast("Erreur : "+m.slice(0,120)); });
 function start(){
   if(started || !configured || !S.me) return; started=true;
   onSnapshot(SD(), async d=>{
-    if(!d.exists()){ if(S.me==="@admin"){ await resetGame(DEFAULT_ROLES, DEFAULT_COVERS); } return; }
+    if(!d.exists() || d.data().v!==2){ S.state=null; if(S.me==="@admin" && !start.resetting){ start.resetting=true; await resetGame(DEFAULT_ROLES, DEFAULT_COVERS); start.resetting=false; } render(); return; }
     const prev=S.state; S.state=d.data();
     if(S.me==="@tablette" && prev && prev.step!==S.state.step){ try{ speechSynthesis.cancel(); }catch(e){} S.speaking=null; S.lastSpeech=null; }
     if(S.me==="@tablette" && S.state.speech?.id && S.state.speech.id!==S.lastSpeech && S.audioOn){ S.lastSpeech=S.state.speech.id; playSpeech(S.state.speech); }
@@ -685,9 +687,9 @@ function start(){
     if(S.me==="@tablette" && S.state.wheel && S.state.wheel.at!==prev?.wheel?.at){ setTimeout(render, 3700); }
     render();
   });
-  onSnapshot(RD(), d=>{ S.roles=d.exists()?d.data():null; render(); });
+  onSnapshot(RD(), d=>{ const r=d.exists()?d.data():null; S.roles=(r && r.roles && typeof r.roles==="object")?r:null; render(); });
   onSnapshot(collection(db,"players"), qs=>{
-    qs.forEach(d=>S.players[d.id]=d.data());
+    qs.forEach(d=>{ const x=d.data()||{}; if(!Array.isArray(x.clues)) x.clues=[]; if(typeof x.used!=="object"||!x.used) x.used={}; if(x.vote && !Array.isArray(x.vote)) x.vote=null; S.players[d.id]=x; });
     const me=cur(); if(me && !me.startsWith("@")){ const n=(P(me).clues||[]).length; if(lastClueCount!=null && n>lastClueCount) toast("Tu as reçu un nouvel indice secret !"); lastClueCount=n; }
     render();
   });
