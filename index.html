@@ -542,7 +542,7 @@ async function resize(file){
 
 /* ================= ACTIONS DE JEU ================= */
 const ST = () => doc(db,"game","state");
-async function upd(o){ try{ await updateDoc(ST(),o); }catch(e){ await setDoc(ST(),{step:0},{merge:true}); await updateDoc(ST(),o); } }
+async function upd(o){ try{ await updateDoc(ST(),o); }catch(e){ if(e.code==="not-found"){ await setDoc(ST(),{step:0},{merge:true}); await updateDoc(ST(),o); } else { console.error(e); alert("Oups, la base de données a refusé ce changement : "+e.message); } } }
 async function setStep(i){
   const s=STEPS[i], up={step:i, chrono:null};
   if(s.k==="reveal") up.reveal=0;
@@ -571,7 +571,7 @@ async function regieClick(e){
   if(a==="wheel"){ const extra=($("#wextra")?.value||"").split(",").map(x=>x.trim()).filter(Boolean); S.wextra=$("#wextra")?.value||"";
     const names=shuffle([...plist().map(p=>p.name),...extra]); const teams=[]; for(let i=0;i<names.length;i+=2) teams.push(names.slice(i,i+2));
     if(teams.length>1 && teams[teams.length-1].length===1) teams[teams.length-2].push(teams.pop()[0]);
-    await upd({wheel:{ts:Date.now(), names, teams}}); }
+    await upd({wheel:{ts:Date.now(), names, teams:teams.map(t=>t.join(" + "))}}); }
   if(a==="sage"){ const sg=plist().find(p=>p.power==="sage"&&p.role!=="espion"); if(!sg){ alert("Personne n'a le rôle de Sage."); return; }
     await addDoc(collection(db,"clues"),{to:sg.id,text:SAGE_CLUE,source:"sage",by:null,createdAt:serverTimestamp(),deleted:false}); await upd({sageSent:true}); }
   if(a==="theme"){ const cur=gst().theme; let t; do{ t=THEMES[Math.floor(Math.random()*THEMES.length)]; }while(t===cur && THEMES.length>1); await upd({theme:t}); }
@@ -862,7 +862,7 @@ function regieCtrl(s, st){
     const g=GAMES[s.g], r=st.res?.[s.g], w=st.winner?.[s.g];
     let h=`<div class="card"><h2>${g.emo} ${esc(g.name)} <span class="badge ${g.type==="col"?"b-p":"b-l"}">${g.type==="col"?"collectif":"individuel"}</span></h2>
       <div class="preview">🔎 <b>Indice en jeu :</b> « ${esc(g.clue)} » (${g.type==="col"?"public":"secret"})</div>`;
-    if(g.wheel){ const w=st.wheel; h+=`<div class="preview"><b>🎡 Roue des équipes</b><br><span class="muted">Participants en plus (séparés par des virgules) :</span><input id="wextra" placeholder="Ex. : Clara, Jale" value="${esc(S.wextra||"")}"><button class="btn alt" data-a="wheel">🎡 Faire tourner la roue</button>${w?.teams?.length?`<p style="margin:8px 0 0">${w.teams.map((t,i)=>`Équipe ${i+1} : <b>${t.map(esc).join(" + ")}</b>`).join("<br>")}</p>`:""}</div>`; }
+    if(g.wheel){ const w=st.wheel; h+=`<div class="preview"><b>🎡 Roue des équipes</b><br><span class="muted">Participants en plus (séparés par des virgules) :</span><input id="wextra" placeholder="Ex. : Clara, Jale" value="${esc(S.wextra||"")}"><button class="btn alt" data-a="wheel">🎡 Faire tourner la roue</button>${w?.teams?.length?`<p style="margin:8px 0 0">${w.teams.map((t,i)=>`Équipe ${i+1} : <b>${esc(t)}</b>`).join("<br>")}</p>`:""}</div>`; }
     if(g.counter){ const c=st.count?.[s.g]||0; h+=`<div class="preview"><b>📊 ${esc(g.counter.label)} (objectif ${g.counter.goal})</b><div class="cnt-row"><button class="btn small ghost" data-a="cnt" data-n="-1">−1</button><span class="n">${c}</span><button class="btn small alt" data-a="cnt" data-n="1">+1</button>${s.g===GAMES.length-1?`<button class="btn small gold" data-a="cnt" data-n="2">+2 🍀 Porte-bonheur</button>`:""}</div></div>`; }
     if(s.g>=3) h+=`<div class="preview"><b>🦉 Indice de la Sage</b> : « ${esc(SAGE_CLUE)} » <button class="btn small alt" data-a="sage" ${st.sageSent?"disabled":""}>${st.sageSent?"Déjà envoyé ✓":"Envoyer à la Sage"}</button></div>`;
     if(g.type==="col"){
@@ -931,7 +931,7 @@ function tabletScene(s, st){
         const segs=w.names.map((x,i)=>`${cols[i%(n%3===1?2:3)]} ${i*a}deg ${(i+1)*a}deg`).join(",");
         return wrap(`<h2 class="gamehead">🎡 La roue des équipes</h2><div class="wheelbox"><div class="wpointer"></div><div class="wheel" style="background:conic-gradient(${segs});animation-delay:-${Date.now()-w.ts}ms">${w.names.map((x,i)=>{ const c=cols[i%(n%3===1?2:3)]; return `<span style="transform:rotate(${i*a+a/2-90}deg) translate(${Math.round(Math.min(innerHeight*.56,innerWidth*.46)*0.2)}px,-50%);color:${c==="#FFFFFF"?"#12432C":"#fff"}">${esc(x)}</span>`; }).join("")}<div class="whub"></div></div></div>`);
       }
-      if(wp==="teams") h+=`<div class="teams">${st.wheel.teams.map((t,i)=>`<div class="team" style="animation-delay:${i*0.35}s"><small>Équipe ${i+1}</small>${t.map(esc).join(" + ")}</div>`).join("")}</div>`;
+      if(wp==="teams") h+=`<div class="teams">${st.wheel.teams.map((t,i)=>`<div class="team" style="animation-delay:${i*0.35}s"><small>Équipe ${i+1}</small>${esc(t)}</div>`).join("")}</div>`;
       if(!r && wp!=="teams") h+=`<div class="cast">${SANTA(Math.round(Math.min(innerWidth*.13,innerHeight*.26)))}<div class="rules">${esc(g.rules)}</div></div>`;
       if(g.counter && !r){ const c=st.count?.[s.g]||0; h+=`<div class="tcount"><b>${c}</b><span>/ ${g.counter.goal} ${esc(g.counter.label)}</span></div><div class="tbar"><i style="width:${Math.min(100,c/g.counter.goal*100)}%"></i></div>`; }
       h+=`<div class="chrono" id="chrono"></div>`;
@@ -1087,7 +1087,7 @@ function sceneSpeech(s, st){
   if(s.k==="grinch") return [GAMES[s.g].grinch+" Hé hé hé !","grinch",GAMES[s.g].vid||null];
   if(s.k==="game"){ const g=GAMES[s.g], r=st.res?.[s.g];
     if(r==="riddle") return ["L'énigme du Grinch ! "+g.riddle.q.replace(/\n+/g," . ").replace(/–/g,", "),"grinch",g.rid||null];
-    if(g.wheel && wheelPhase()==="teams" && !r) return ["Et voici les équipes ! "+st.wheel.teams.map((t,i)=>`Équipe ${i+1} : ${t.join(" et ")}.`).join(" "),"narr",null];
+    if(g.wheel && wheelPhase()==="teams" && !r) return ["Et voici les équipes ! "+st.wheel.teams.map((t,i)=>`Équipe ${i+1} : ${String(t).replace(/ \+ /g," et ")}.`).join(" "),"narr",null];
     if(!r && g.wheel && wheelPhase()==="spin") return null;
     if(!r) return [`Épreuve ${s.g+1} : ${g.name}. ${g.rules}`,"santa",null];
     return null; }
